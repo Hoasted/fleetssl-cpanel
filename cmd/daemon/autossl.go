@@ -356,8 +356,6 @@ func processAutoSSLForAccount(username string,
 		data.Certs = map[string]*common.NVDataDomainCerts{}
 	}
 
-	days30 := int64((24 * time.Hour * time.Duration(config.RenewalCountdownDays)).Seconds())
-
 	// generate "pending" stuff
 	for k, v := range grouped {
 		if data.IsDomainAReuseTarget(k) {
@@ -380,11 +378,11 @@ func processAutoSSLForAccount(username string,
 			continue
 		}
 
-		// use existing cert if it's more than 30 days before expiring and contains all the alt names
+		// use existing cert if it is not due for renewal (ARI or fallback rule) and contains all the alt names
 		existingCertData := data.Certs[k]
 		if existingCertData != nil {
 			existingCert, valid := certificateValid(existingCertData.DomainCert, existingCertData.IssuerCert, existingCertData.Domain)
-			if valid && time.Now().Unix() < existingCert.NotAfter.Unix()-days30 && common.ArrayProperSubset(alt, existingCert.DNSNames) {
+			if valid && !certificateRenewalDue(existingCert) && common.ArrayProperSubset(alt, existingCert.DNSNames) {
 				l.Info("Using existing issued certificate")
 
 				newCerts[k] = existingCertData
@@ -410,6 +408,11 @@ func processAutoSSLForAccount(username string,
 		}
 		if docroot == "" {
 			return nil, preflightDebug, fmt.Errorf("Unable to determine document root for domain %v", v)
+		}
+
+		// Let the order name the certificate it replaces (only used if the same CA issued it).
+		if existingCertData != nil {
+			toIssue.DomainCert = existingCertData.DomainCert
 		}
 
 		issued, err := getRenewedCert(toIssue, data.AccountKey, username, docroot, cp, false)

@@ -117,8 +117,6 @@ func checkHostCert(exitCh chan<- error) {
 			continue
 		}
 
-		days30 := int64((24 * time.Hour * time.Duration(config.RenewalCountdownDays)).Seconds())
-
 		// We track revocation status here so we don't end up repeating the same OCSP query multiple
 		// times for every WHM service.
 		// Map is leaf PEM -> isRevoked
@@ -130,7 +128,7 @@ func checkHostCert(exitCh chan<- error) {
 				continue
 			}
 
-			_, valid := certificateValid(srvc.Certificate, srvc.CABundle, confUpdates.HostDomain)
+			svcCert, valid := certificateValid(srvc.Certificate, srvc.CABundle, confUpdates.HostDomain)
 
 			l := log.WithFields(log.Fields{
 				"Service":       srvc.Service,
@@ -160,14 +158,14 @@ func checkHostCert(exitCh chan<- error) {
 				doWriteConfig = true
 			}
 
-			// if installed cert is valid, not self-signed and have more than 30 days left, and have all the host extra names in the certificate (cert may have more, but must contain at least all of the extra names)
+			// if installed cert is valid, not self-signed and not due for renewal (ARI or fallback rule), and have all the host extra names in the certificate (cert may have more, but must contain at least all of the extra names)
 			// then skip
 			if valid &&
 				int64(srvc.CertificateInfo.IsSelfSigned) != 1 &&
-				time.Now().Unix() < int64(srvc.CertificateInfo.NotAfter)-days30 &&
+				!certificateRenewalDue(svcCert) &&
 				common.ArrayProperSubset(confUpdates.HostExtraNames, srvc.CertificateInfo.Domains) &&
 				!revocationStatuses[srvc.Certificate] {
-				l.Debugf("Certificate is valid, not self signed and has more than %d days left - not issuing new", config.RenewalCountdownDays)
+				l.Debug("Certificate is valid, not self signed and not due for renewal - not issuing new")
 				continue
 			}
 
@@ -177,7 +175,7 @@ func checkHostCert(exitCh chan<- error) {
 
 			// if we already have a valid cert in config, use it
 			configCert, valid := certificateValid(confUpdates.HostDomainCertPem, confUpdates.IssuerCertPem, confUpdates.HostDomain)
-			if valid && time.Now().Unix() < configCert.NotAfter.Unix()-days30 && common.ArrayProperSubset(confUpdates.HostExtraNames, configCert.DNSNames) {
+			if valid && !certificateRenewalDue(configCert) && common.ArrayProperSubset(confUpdates.HostExtraNames, configCert.DNSNames) {
 				l.Info("Using existing host certificate for service")
 
 				cert = confUpdates.HostDomainCertPem
@@ -207,6 +205,7 @@ func checkHostCert(exitCh chan<- error) {
 					CpanelAPI:       cpanel.CpanelApi{},
 					PKF:             common.ServiceRenewalPrivateKeyFunc(confUpdates.HostDomain, confUpdates.HostDomainKey, cryptoParams),
 					PreferredIssuer: confUpdates.PreferredIssuerCN,
+					ReplacesCert:    replacesCert(confUpdates.HostDomainCertPem),
 				})
 				if err != nil {
 					l.WithError(err).Error("Failed to request service certificate")

@@ -8,6 +8,8 @@ github.com/domainr/dnsr v0.0.0-20230201081933-be41f88314d3 h1:oHsFXC3+WsXko82nC0
 github.com/domainr/dnsr v0.0.0-20230201081933-be41f88314d3/go.mod h1:GLNHp0dxi960j62VG7Nv5jKw1xN0x43OImsXyRM3EbM=
 github.com/eggsampler/acme/v3 v3.3.0 h1:5M7vwYRy65iPpCFHZ01RyWXmYT8e8MlcWn/9BUUB7Ro=
 github.com/eggsampler/acme/v3 v3.3.0/go.mod h1:/qh0rKC/Dh7Jj+p4So7DbWmFNzC4dpcpK53r226Fhuo=
+github.com/eggsampler/acme/v3 v3.8.2 h1:+VxXatOWZeskQ0CwDHZpSMb4ZJ33VInP1eVmFAad+UU=
+github.com/eggsampler/acme/v3 v3.8.2/go.mod h1:/qh0rKC/Dh7Jj+p4So7DbWmFNzC4dpcpK53r226Fhuo=
 github.com/fatih/color v1.14.1 h1:qfhVLaG5s+nCROl1zJsZRxFeYrHLqWroPOQ8BWiNb4w=
 github.com/fatih/color v1.14.1/go.mod h1:2oHN61fhTpgcxD3TSWCgKDiH1+x4OiDVVGH8WlgGZGg=
 github.com/fsnotify/fsnotify v1.6.0 h1:n+5WquG0fcWoWp6xPWfHdbskMCQaFnG6PfBrh1Ky4HY=

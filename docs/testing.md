@@ -36,6 +36,15 @@ Useful existing examples in `cmd/daemon/renewal_test.go`:
 - `TestUnchangedCertificateDoesNotSuppressRequiredIssuance`: use a loopback HTTP server to distinguish skipping issuance from entering it.
 - `TestRenewalDryRunRequiresEveryCandidate`: verify dry-run rejects failing primary, optional and remembered names without changing saved state. `cmd/clapi/ssl_test.go` checks that renewal errors reach the CLI caller.
 
+`cmd/daemon/ari_test.go` covers the shared renewal decision at the daemon sites (`TestPEMRenewalDue`, `TestHostsWithDueMarkedExpired`, and `TestRenewalRequiredDueExactNameWithValidWildcard`, where a due exact-name certificate must still renew when a valid wildcard on another vhost covers the name). Its `TestMain` disables ARI so daemon tests never contact a CA.
+
+Useful examples in `cmd/common/ari_test.go` and `cmd/common/replaces_test.go` use a fake ACME server (`fakeACME`) with directory, renewalInfo and newOrder endpoints:
+
+- `TestRenewalCheckerDecide`: ARI windows (past, future, around now), server errors, unknown certificates, missing renewalInfo and invalid windows, with the number of requests made.
+- `TestRenewalCheckerCachesAndBreaker`: caching, the last good window and the pause after server errors.
+- `TestFallbackRenewalDue`: the one-third-of-lifetime rule for 64- and 45-day certificates and the countdown rule.
+- `TestNewOrderReplacement`: a rejected `replaces` order is retried once as a normal order.
+
 Use `t.Helper()` for fixture builders, `t.TempDir()` for new temporary-file fixtures, and `t.Cleanup()` to restore changed state. Existing tests change package globals such as configuration, database handles and ACME URLs; restore them and do not use `t.Parallel()` around shared state.
 
 Keep routine tests independent of public DNS, real cPanel accounts and external ACME servers. Use `httptest.NewServer` for HTTP behavior and a fake `cpanelgo.ApiGateway` for cPanel calls. Fail on unexpected calls. Generate disposable certificate/key fixtures; do not use customer data or real credentials.

@@ -127,6 +127,30 @@ Two execution paths exist depending on invocation context:
 
 Both paths return the same JSON response format.
 
+### Renewal timing (ARI)
+
+The daemon checks certificates every 12 hours. One shared decision
+(`common.RenewalChecker`, used by renewals, AutoSSL and the service/hostname
+certificate) decides whether a certificate is due:
+
+1. **Floor (no network):** a certificate of 100 days or less is renewed once
+   less than a third of its lifetime remains. Longer certificates keep the
+   `RenewalCountdownDays` rule as their floor.
+2. **ARI (RFC 9773):** otherwise the renewal window comes from the ACME
+   directory renewals issue from (production, or staging with the use-staging
+   flag). The certificate is renewed when the window has ended, or when a fixed
+   point in the window (derived from the certificate, so every check agrees)
+   falls before the next check. ARI requests have a 10s timeout, answers are
+   cached, and server errors pause ARI for 30 minutes.
+3. **Fallback** (ARI unsupported, unknown certificate, error): renew when less
+   than a third of the lifetime remains (certificates of 100 days or less) or
+   fewer than `RenewalCountdownDays` days remain (capped at half the lifetime
+   when the setting is longer than the certificate's lifetime).
+
+A renewal of a certificate from the same CA is ordered with ARI `replaces`
+(never for dry-runs). If the CA rejects that, the order is retried once
+without `replaces`.
+
 ## Files
 
 - `/opt/fleetssl-cpanel/FleetSSL.pm` — UAPI module (Cpanel::API::FleetSSL)
