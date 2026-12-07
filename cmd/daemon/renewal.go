@@ -730,18 +730,11 @@ func getExistingCertificateFromNVData(root string, group common.DomainList, data
 	existingCert, ok := data.Certs[root]
 	// We may need to create the map entry from scratch
 	if !ok {
-		// create a private key
-		cryptoParams := client.GetCryptoParams()
-		key, err := common.DefaultPrivateKey(cryptoParams)
-		if err != nil {
-			return nil, fmt.Errorf("Failed to generate new key: %v", err)
-		}
-		// create the certificate
+		// create the certificate; renewalKeyFunc generates its key when the order is finalized
 		domainNames := group.GatherNames()
 		existingCert = &common.NVDataDomainCerts{
-			Domain:    domainNames[0],
-			AltNames:  domainNames[1:],
-			DomainKey: key.AsPEM(),
+			Domain:   domainNames[0],
+			AltNames: domainNames[1:],
 		}
 	}
 	// Work on a copy so failed renewals cannot change the saved certificate names.
@@ -751,6 +744,9 @@ func getExistingCertificateFromNVData(root string, group common.DomainList, data
 	}
 	return &toRenew, nil
 }
+
+// requestCert is a variable so tests can fail an issuance after the domain key was chosen.
+var requestCert = common.RequestCert
 
 func getRenewedCert(certData *common.NVDataDomainCerts, accountKeyPem, username, docroot string, cp cpanel.CpanelApi, dryRun bool) (*common.NVDataDomainCerts, error) {
 	// for each domain and altname
@@ -769,14 +765,14 @@ func getRenewedCert(certData *common.NVDataDomainCerts, accountKeyPem, username,
 		preferredIssuer = config.PreferredIssuerCN
 	}
 
-	cert, err := common.RequestCert(common.CertificateRequest{
+	cert, err := requestCert(common.CertificateRequest{
 		AccountKeyPEM:        accountKeyPem,
 		Domains:              domains,
 		DocRoots:             []string{docroot},
 		Method:               method,
 		CpanelAPI:            cp,
 		DropPrivilegesToUser: username,
-		PKF:                  common.PrivateKeyFromPem(certData.DomainKey),
+		PKF:                  renewalKeyFunc(certData, dryRun),
 		PreferredIssuer:      preferredIssuer,
 		DryRun:               dryRun,
 	})
@@ -785,6 +781,20 @@ func getRenewedCert(certData *common.NVDataDomainCerts, accountKeyPem, username,
 	}
 
 	return cert, nil
+}
+
+// renewalKeyFunc picks the domain key for an issuance: the stored key, or a stronger key of the
+// same family. The new key only ends up in the certificate RequestCert returns, so it is stored
+// together with that certificate and a failed issuance leaves the stored key unchanged.
+// Dry-runs keep the stored key.
+func renewalKeyFunc(certData *common.NVDataDomainCerts, dryRun bool) common.PrivateKeyFunc {
+	if dryRun && certData.DomainKey != "" {
+		return common.PrivateKeyFromPem(certData.DomainKey)
+	}
+	domain, keyPEM := certData.Domain, certData.DomainKey
+	return func() (common.Pk, error) {
+		return common.RenewalPrivateKeyFunc(domain, keyPEM, client.GetCryptoParams())()
+	}
 }
 
 func installCertNoRestart(cp cpanel.CpanelApi, domain string, expiry time.Time, crt *common.NVDataDomainCerts) (cpanel.InstallSSLKeyAPIResponse, error) {

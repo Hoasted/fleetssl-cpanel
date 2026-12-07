@@ -150,7 +150,7 @@ func ParseNVData(out cpanel.NVDataGetApiResult) (*NVDataAccount, error) {
 	return &acct, nil
 }
 
-// Generate a new 4096-bit RSA key to be used as the Account Key in Let's Encrypt
+// Generate a new key of the given type to be used as the Account Key in Let's Encrypt
 // Additionally, store this key in the user's nvdata store
 func CreateAccountKey(account *NVDataAccount, cl cpanel.CpanelApi, params client.CryptoParams) error {
 	key, err := DefaultPrivateKey(params)

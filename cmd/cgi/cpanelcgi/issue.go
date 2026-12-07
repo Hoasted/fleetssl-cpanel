@@ -304,7 +304,7 @@ type issueCertificateRequest struct {
 	// and discarded. It exists to allow testing issuance without wasting rate limits or
 	// affecting the live virtual host.
 	DryRun bool `json:"dry_run"`
-	// What private key type to use for this certificate. Format: rsa:2048 or ecdsa:p-256.
+	// What private key type to use for this certificate. One of rsa:2048, rsa:3072, rsa:4096, ecdsa:p-256 or ecdsa:p-384.
 	KeyType string `json:"key_type"`
 }
 

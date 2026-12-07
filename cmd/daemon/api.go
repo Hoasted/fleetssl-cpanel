@@ -482,6 +482,22 @@ func (a Api) ConfigGetEntries(ctx context.Context, in *pb.ConfigGetEntriesReques
 	}, nil
 }
 
+// setDefaultKeyType applies a key type such as "rsa:3072" or "ecdsa:p-384" to the config.
+// Only the field for the chosen type is set; the other type keeps its setting.
+func setDefaultKeyType(c *Config, value string) error {
+	params, err := client.KeyTypeStringToParams(value)
+	if err != nil {
+		return err
+	}
+	c.CryptoKeyType = string(params.Type)
+	if params.Type == client.KeyTypeECDSA {
+		c.CryptoEcdsaCurve = strings.ToLower(params.Curve.Params().Name)
+	} else {
+		c.CryptoRsaKeySize = params.RsaKeySize
+	}
+	return nil
+}
+
 func (a Api) ConfigUpdateEntries(ctx context.Context, in *pb.ConfigUpdateEntriesRequest) (*pb.ConfigUpdateEntriesResponse, error) {
 	log.WithField("entries", in.Entries).Info("Got a config update request")
 
@@ -526,12 +542,7 @@ func (a Api) ConfigUpdateEntries(ctx context.Context, in *pb.ConfigUpdateEntries
 				b, _ := strconv.ParseBool(entry.Value) // discard error and set to false
 				newCfg.AutoSSLSkipProxy = b
 			case "default_key_type":
-				params, err := client.KeyTypeStringToParams(entry.Value)
-				if err == nil {
-					newCfg.CryptoKeyType = string(params.Type)
-					newCfg.CryptoEcdsaCurve = strings.ToLower(params.Curve.Params().Name)
-					newCfg.CryptoRsaKeySize = params.RsaKeySize
-				} else {
+				if err := setDefaultKeyType(newCfg, entry.Value); err != nil {
 					log.WithField("key", entry.Key).WithError(err).Warn("Invalid key type, ignoring")
 				}
 			default:

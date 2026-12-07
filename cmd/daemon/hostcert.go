@@ -74,15 +74,9 @@ func checkHostCert(exitCh chan<- error) {
 			doWriteConfig = true
 		}
 
-		if confUpdates.HostDomainKey == "" {
-			key, err := common.DefaultPrivateKey(cryptoParams)
-			if err != nil {
-				exitCh <- err
-				return
-			}
-			confUpdates.HostDomainKey = key.AsPEM()
-			doWriteConfig = true
-		}
+		// An empty HostDomainKey is not seeded here: the issuance below generates the key, and it
+		// is only stored together with the certificate issued for it.
+
 		// === END INITIAL SEEDING OF HOSTCERT SETTINGS IF NECESSARY ===
 		// ===============================================================
 
@@ -160,8 +154,9 @@ func checkHostCert(exitCh chan<- error) {
 				confUpdates.IssuerCertPem = ""
 				confUpdates.HostDomainCertPem = ""
 
-				pk, _ := common.DefaultPrivateKey(cryptoParams)
-				confUpdates.HostDomainKey = pk.AsPEM()
+				// Don't re-use the key either: an empty key makes the issuance below generate a
+				// new one, which is only stored together with the new certificate.
+				confUpdates.HostDomainKey = ""
 				doWriteConfig = true
 			}
 
@@ -210,7 +205,7 @@ func checkHostCert(exitCh chan<- error) {
 					DocRoots:        docroot,
 					Method:          "http-01",
 					CpanelAPI:       cpanel.CpanelApi{},
-					PKF:             common.PrivateKeyFromPem(confUpdates.HostDomainKey),
+					PKF:             common.ServiceRenewalPrivateKeyFunc(confUpdates.HostDomain, confUpdates.HostDomainKey, cryptoParams),
 					PreferredIssuer: confUpdates.PreferredIssuerCN,
 				})
 				if err != nil {
@@ -229,6 +224,8 @@ func checkHostCert(exitCh chan<- error) {
 				cert = nvcert.DomainCert
 				issuer = nvcert.IssuerCert
 
+				// The key may have been upgraded, so store it together with its certificate.
+				confUpdates.HostDomainKey = nvcert.DomainKey
 				confUpdates.HostDomainCertPem = nvcert.DomainCert
 				confUpdates.IssuerCertPem = nvcert.IssuerCert
 

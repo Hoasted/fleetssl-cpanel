@@ -67,6 +67,9 @@ func KeyTypeStringToParams(s string) (CryptoParams, error) {
 		if err != nil {
 			return params, err
 		}
+		if !IsAllowedRsaKeySize(int(size)) {
+			return params, fmt.Errorf("Invalid RSA key size %d (allowed: 2048, 3072, 4096)", size)
+		}
 		params.RsaKeySize = int(size)
 		params.Type = KeyTypeRSA
 		return params, nil
@@ -85,6 +88,27 @@ func KeyTypeStringToParams(s string) (CryptoParams, error) {
 	return params, errors.New("Invalid key type")
 }
 
+// IsAllowedRsaKeySize reports whether size is an RSA key size that may be requested.
+func IsAllowedRsaKeySize(size int) bool {
+	switch size {
+	case 2048, 3072, 4096:
+		return true
+	}
+	return false
+}
+
+// normalizeRsaKeySize clamps size to 2048..4096 and rounds it up to the next allowed size,
+// so a stored value always turns into a key type that KeyTypeStringToParams accepts.
+func normalizeRsaKeySize(size int) int {
+	size = int(math.Min(float64(4096), math.Max(float64(2048), float64(size))))
+	for _, allowed := range []int{2048, 3072, 4096} {
+		if size <= allowed {
+			return allowed
+		}
+	}
+	return 4096
+}
+
 type KeyType string
 
 var (
@@ -92,11 +116,19 @@ var (
 	KeyTypeECDSA KeyType = "ecdsa"
 )
 
+// Default key parameters, following Let's Encrypt's recommendation for ACME clients:
+// ECDSA P-384, or RSA 3072 where RSA is chosen.
+const (
+	DefaultKeyType    = "ecdsa"
+	DefaultRsaKeySize = 3072
+	DefaultEcdsaCurve = "p-384"
+)
+
 func GetCryptoParams() CryptoParams {
 	defaultParams := CryptoParams{
 		Type:       KeyTypeECDSA,
-		RsaKeySize: 2048,
-		Curve:      elliptic.P256(),
+		RsaKeySize: DefaultRsaKeySize,
+		Curve:      elliptic.P384(),
 	}
 
 	kt, err := GetConfig("crypto_params")
@@ -123,7 +155,7 @@ func GetCryptoParams() CryptoParams {
 		log.WithField("Params", out).Warn("Invalid key size")
 		size = float64(defaultParams.RsaKeySize)
 	}
-	defaultParams.RsaKeySize = int(math.Min(float64(4096), math.Max(float64(2048), size)))
+	defaultParams.RsaKeySize = normalizeRsaKeySize(int(size))
 
 	switch out["EcdsaCurve"] {
 	case "p-256":

@@ -100,6 +100,7 @@
         <select name="key_type" data-default="{{ $defaultKeyType }}">
             <option value="" disabled></option>
             <option value="rsa:2048" {{ if eq $defaultKeyType "rsa:2048" }}selected {{ end }}>RSA 2048-bit</option>
+            <option value="rsa:3072" {{ if eq $defaultKeyType "rsa:3072" }}selected {{ end }}>RSA 3072-bit</option>
             <option value="rsa:4096" {{ if eq $defaultKeyType "rsa:4096" }}selected {{ end }}>RSA 4096-bit</option>
             <option value="ecdsa:p-256" {{ if eq $defaultKeyType "ecdsa:p-256" }}selected {{ end }}>ECDSA 256-bit</option>
             <option value="ecdsa:p-384" {{ if eq $defaultKeyType "ecdsa:p-384" }}selected {{ end }}>ECDSA 384-bit</option>

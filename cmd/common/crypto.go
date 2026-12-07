@@ -2,6 +2,7 @@ package common
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -97,6 +98,128 @@ func DefaultPrivateKey(params client.CryptoParams) (Pk, error) {
 
 func DefaultPrivateKeyFunc(params client.CryptoParams) PrivateKeyFunc {
 	return func() (Pk, error) { return DefaultPrivateKey(params) }
+}
+
+// storedKeyParams describes the type and strength of a stored domain key.
+func storedKeyParams(keyPEM string) (client.CryptoParams, bool) {
+	k, err := PrivateKeyFromPem(keyPEM)()
+	if err != nil {
+		return client.CryptoParams{}, false
+	}
+	switch k := k.(type) {
+	case PkRSA:
+		return client.CryptoParams{Type: client.KeyTypeRSA, RsaKeySize: k.N.BitLen()}, true
+	case PkECDSA:
+		return client.CryptoParams{Type: client.KeyTypeECDSA, Curve: k.Curve}, true
+	}
+	return client.CryptoParams{}, false
+}
+
+// UpgradedKeyParams decides whether a renewal should replace the stored domain key with a
+// stronger key of the same family (RSA stays RSA, ECDSA stays ECDSA). The target strength is
+// the strongest of the stored key, the configured value for that family and the defaults
+// (RSA 3072, P-384). Keys are never downgraded, and unreadable keys are kept as they are.
+func UpgradedKeyParams(keyPEM string, params client.CryptoParams) (client.CryptoParams, bool) {
+	stored, ok := storedKeyParams(keyPEM)
+	if !ok {
+		return stored, false
+	}
+	switch stored.Type {
+	case client.KeyTypeRSA:
+		size := client.DefaultRsaKeySize
+		if params.RsaKeySize > size {
+			size = params.RsaKeySize
+		}
+		if size <= stored.RsaKeySize {
+			return stored, false
+		}
+		return client.CryptoParams{Type: client.KeyTypeRSA, RsaKeySize: size}, true
+	case client.KeyTypeECDSA:
+		// Only P-256 and P-384 are offered, so P-384 is the strongest target.
+		if stored.Curve.Params().BitSize >= elliptic.P384().Params().BitSize {
+			return stored, false
+		}
+		return client.CryptoParams{Type: client.KeyTypeECDSA, Curve: elliptic.P384()}, true
+	}
+	return stored, false
+}
+
+// strongParams raises params to at least the defaults (RSA 3072, P-384), keeping its family.
+func strongParams(params client.CryptoParams) client.CryptoParams {
+	switch params.Type {
+	case client.KeyTypeRSA:
+		size := params.RsaKeySize
+		if size < client.DefaultRsaKeySize {
+			size = client.DefaultRsaKeySize
+		}
+		return client.CryptoParams{Type: client.KeyTypeRSA, RsaKeySize: size}
+	case client.KeyTypeECDSA:
+		curve := params.Curve
+		if curve == nil || curve.Params().BitSize < elliptic.P384().Params().BitSize {
+			curve = elliptic.P384()
+		}
+		return client.CryptoParams{Type: client.KeyTypeECDSA, Curve: curve}
+	}
+	return params
+}
+
+// ServiceKeyParams decides the key for a renewal of the service (hostname) certificate. Unlike
+// a site certificate, nobody picks its key type, so it follows the configured default key type:
+// a stored key of the other family is replaced by a key of the configured family. Within the
+// same family it behaves like UpgradedKeyParams. Unreadable keys are kept as they are.
+func ServiceKeyParams(keyPEM string, params client.CryptoParams) (client.CryptoParams, bool) {
+	stored, ok := storedKeyParams(keyPEM)
+	if !ok {
+		return stored, false
+	}
+	if params.Type != client.KeyTypeRSA && params.Type != client.KeyTypeECDSA {
+		return UpgradedKeyParams(keyPEM, params)
+	}
+	if stored.Type != params.Type {
+		return strongParams(params), true
+	}
+	return UpgradedKeyParams(keyPEM, params)
+}
+
+// RenewalPrivateKeyFunc returns the domain key for a renewal of the certificate whose stored
+// key is keyPEM: the stored key, a stronger key of the same family (see UpgradedKeyParams), or
+// a new key from params when nothing is stored. A new key is only generated when the returned
+// function is called, and it is only returned with the issued certificate: callers must not
+// store it anywhere else, so a failed issuance keeps the stored key.
+func RenewalPrivateKeyFunc(domain, keyPEM string, params client.CryptoParams) PrivateKeyFunc {
+	if keyPEM == "" {
+		return DefaultPrivateKeyFunc(params)
+	}
+	return renewalPrivateKeyFunc(domain, keyPEM, UpgradedKeyParams, params)
+}
+
+// ServiceRenewalPrivateKeyFunc is RenewalPrivateKeyFunc for the service (hostname) certificate:
+// the key follows the configured default key type (see ServiceKeyParams), and a new key is never
+// weaker than RSA 3072 or P-384. The same rule applies: the new key is only stored together with
+// the certificate issued for it.
+func ServiceRenewalPrivateKeyFunc(domain, keyPEM string, params client.CryptoParams) PrivateKeyFunc {
+	if keyPEM == "" {
+		return DefaultPrivateKeyFunc(strongParams(params))
+	}
+	return renewalPrivateKeyFunc(domain, keyPEM, ServiceKeyParams, params)
+}
+
+func renewalPrivateKeyFunc(domain, keyPEM string,
+	decide func(string, client.CryptoParams) (client.CryptoParams, bool),
+	params client.CryptoParams) PrivateKeyFunc {
+	newParams, rekey := decide(keyPEM, params)
+	if !rekey {
+		return PrivateKeyFromPem(keyPEM)
+	}
+	return func() (Pk, error) {
+		oldParams, _ := storedKeyParams(keyPEM)
+		log.WithFields(log.Fields{
+			"domain": domain,
+			"from":   oldParams.String(),
+			"to":     newParams.String(),
+		}).Info("Upgrading domain key on renewal")
+		return DefaultPrivateKey(newParams)
+	}
 }
 
 // First domain is the prmary domain, rest are SANs
