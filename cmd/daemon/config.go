@@ -142,6 +142,9 @@ func ReadConfig() error {
 // ever written by the installer (which stores empty crypto fields). Those servers switch
 // from the old rsa/2048 default to ECDSA P-384 for new keys (AutoSSL, new certs, new ACME
 // account keys, service certs). Servers whose WHM settings were saved keep what is on disk.
+// Renewals don't depend on these settings alone: a stored domain key weaker than RSA 3072 or
+// P-384 is replaced by one of the same family on renewal (see common.UpgradedKeyParams).
+// ACME account keys are never replaced.
 func applyCryptoDefaults(c *Config) {
 	if c.CryptoKeyType == "" {
 		c.CryptoKeyType = client.DefaultKeyType

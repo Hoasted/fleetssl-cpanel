@@ -576,3 +576,60 @@ func TestRenewalDryRunRequiresEveryCandidate(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedRenewalKeepsStoredKey(t *testing.T) {
+	saved := requestCert
+	defer func() { requestCert = saved }()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedKey := common.PkECDSA{PrivateKey: key}.AsPEM()
+	for _, dry := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dry=%v", dry), func(t *testing.T) {
+			// Choose the domain key like a real issuance does, then fail before a certificate exists.
+			var issuedKey common.Pk
+			requestCert = func(req common.CertificateRequest) (*common.NVDataDomainCerts, error) {
+				k, err := req.PKF()
+				if err != nil {
+					return nil, err
+				}
+				issuedKey = k
+				return nil, errors.New("test finalize failure")
+			}
+
+			root := "example.test"
+			cert := &common.NVDataDomainCerts{Domain: root, DomainKey: storedKey, DomainCert: renewalTestCertificate(t, []string{root}), CertExpiry: time.Now().Unix(), ChallengeMethod: "dns-01"}
+			group := common.DomainList{}
+			group.AddDomain(root, "Main", "/public_html", "test", root)
+			data := &common.NVDataAccount{Certs: map[string]*common.NVDataDomainCerts{root: cert}}
+			returned, result, err := processRenewalForAccountDomain(root, "test", group, data, cpanel.CpanelApi{Api: cpanelgo.NewApi(&renewalGateway{})}, dry, false, cpanel.InstalledHostsApiResponse{})
+			if err == nil || result != ResultRenewalFail || !strings.Contains(err.Error(), "test finalize failure") {
+				t.Fatalf("expected the stubbed issuance to fail; result=%v err=%v", result, err)
+			}
+			ecKey, ok := issuedKey.(common.PkECDSA)
+			if !ok {
+				t.Fatalf("issuance did not get an ECDSA key: %T", issuedKey)
+			}
+			if wantCurve := map[bool]elliptic.Curve{false: elliptic.P384(), true: elliptic.P256()}[dry]; ecKey.Curve != wantCurve {
+				t.Fatalf("issuance used curve %s", ecKey.Curve.Params().Name)
+			}
+			if cert.DomainKey != storedKey || data.Certs[root].DomainKey != storedKey || returned.DomainKey != storedKey {
+				t.Fatal("failed renewal changed the stored domain key")
+			}
+		})
+	}
+}
+
+func TestDryRunRenewalKeepsWeakKey(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedKey := common.PkECDSA{PrivateKey: key}.AsPEM()
+	k, err := renewalKeyFunc(&common.NVDataDomainCerts{Domain: "example.test", DomainKey: storedKey}, true)()
+	if err != nil || k.AsPEM() != storedKey {
+		t.Fatalf("dry-run did not use the stored key: err=%v", err)
+	}
+}

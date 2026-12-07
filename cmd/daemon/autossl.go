@@ -397,15 +397,10 @@ func processAutoSSLForAccount(username string,
 			AltNames: alt,
 		}
 
-		// Re-use domain key if possible
-		if existingCertData != nil && existingCertData.DomainKey != "" {
+		// Re-use the domain key if possible. getRenewedCert upgrades a weak key, or generates a
+		// new one when there is none, only once the order is finalized.
+		if existingCertData != nil {
 			toIssue.DomainKey = existingCertData.DomainKey
-		} else {
-			key, err := common.DefaultPrivateKeyFunc(cryptoParams)()
-			if err != nil {
-				return nil, preflightDebug, fmt.Errorf("Error generating private key for domain %s - %v", k, err)
-			}
-			toIssue.DomainKey = key.AsPEM()
 		}
 
 		docroot := ""
