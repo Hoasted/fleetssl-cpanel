@@ -205,7 +205,7 @@ func checkHostCert(exitCh chan<- error) {
 					DocRoots:        docroot,
 					Method:          "http-01",
 					CpanelAPI:       cpanel.CpanelApi{},
-					PKF:             common.RenewalPrivateKeyFunc(confUpdates.HostDomain, confUpdates.HostDomainKey, cryptoParams),
+					PKF:             common.ServiceRenewalPrivateKeyFunc(confUpdates.HostDomain, confUpdates.HostDomainKey, cryptoParams),
 					PreferredIssuer: confUpdates.PreferredIssuerCN,
 				})
 				if err != nil {

@@ -112,3 +112,84 @@ func TestRenewalPrivateKeyFunc(t *testing.T) {
 		t.Fatalf("new key does not follow the configured parameters: %T", k)
 	}
 }
+
+func TestServiceKeyParams(t *testing.T) {
+	rsa2048 := testRSAKeyPEM(t, 2048)
+	rsa3072 := testRSAKeyPEM(t, 3072)
+	rsa4096 := testRSAKeyPEM(t, 4096)
+	p256 := testECDSAKeyPEM(t, elliptic.P256())
+	p384 := testECDSAKeyPEM(t, elliptic.P384())
+
+	ecdsaDefault := client.CryptoParams{Type: client.KeyTypeECDSA, RsaKeySize: 3072, Curve: elliptic.P384()}
+	ecdsaP256 := client.CryptoParams{Type: client.KeyTypeECDSA, RsaKeySize: 2048, Curve: elliptic.P256()}
+	rsaDefault := client.CryptoParams{Type: client.KeyTypeRSA, RsaKeySize: 3072, Curve: elliptic.P384()}
+	rsa2048Config := client.CryptoParams{Type: client.KeyTypeRSA, RsaKeySize: 2048, Curve: elliptic.P256()}
+
+	tests := []struct {
+		name   string
+		key    string
+		params client.CryptoParams
+		rekey  bool
+		want   string
+	}{
+		{"rsa 2048 to ecdsa default", rsa2048, ecdsaDefault, true, "ecdsa:p-384"},
+		{"rsa 4096 to ecdsa default", rsa4096, ecdsaDefault, true, "ecdsa:p-384"},
+		{"rsa to ecdsa p-256 setting is raised to p-384", rsa2048, ecdsaP256, true, "ecdsa:p-384"},
+		{"p-256 to p-384", p256, ecdsaDefault, true, "ecdsa:p-384"},
+		{"p-384 stays", p384, ecdsaDefault, false, ""},
+		{"ecdsa to rsa default", p384, rsaDefault, true, "rsa:3072"},
+		{"ecdsa to rsa 2048 setting is raised to 3072", p256, rsa2048Config, true, "rsa:3072"},
+		{"rsa 3072 stays with rsa default", rsa3072, rsaDefault, false, ""},
+		{"rsa 2048 to 3072 with rsa default", rsa2048, rsaDefault, true, "rsa:3072"},
+		{"rsa 4096 stays with rsa default", rsa4096, rsaDefault, false, ""},
+		{"garbage", "garbage", ecdsaDefault, false, ""},
+		{"empty", "", ecdsaDefault, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, rekey := ServiceKeyParams(tt.key, tt.params)
+			if rekey != tt.rekey {
+				t.Fatalf("rekey = %v, want %v", rekey, tt.rekey)
+			}
+			if rekey && got.String() != tt.want {
+				t.Errorf("params = %s, want %s", got.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestServiceRenewalPrivateKeyFunc(t *testing.T) {
+	ecdsaDefault := client.CryptoParams{Type: client.KeyTypeECDSA, RsaKeySize: 3072, Curve: elliptic.P384()}
+
+	// The RSA key of a service certificate is replaced by a P-384 key.
+	rsa2048 := testRSAKeyPEM(t, 2048)
+	k, err := ServiceRenewalPrivateKeyFunc("host.example.test", rsa2048, ecdsaDefault)()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ec, ok := k.(PkECDSA); !ok || ec.Curve != elliptic.P384() {
+		t.Fatalf("rsa key was not replaced by a p-384 key: %T", k)
+	}
+
+	// A key of the configured type and strength is re-used.
+	p384 := testECDSAKeyPEM(t, elliptic.P384())
+	k, err = ServiceRenewalPrivateKeyFunc("host.example.test", p384, ecdsaDefault)()
+	if err != nil || k.AsPEM() != p384 {
+		t.Fatalf("p-384 key was not re-used: err=%v", err)
+	}
+
+	// Without a stored key the new key is never weaker than P-384.
+	ecdsaP256 := client.CryptoParams{Type: client.KeyTypeECDSA, RsaKeySize: 3072, Curve: elliptic.P256()}
+	k, err = ServiceRenewalPrivateKeyFunc("host.example.test", "", ecdsaP256)()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ec, ok := k.(PkECDSA); !ok || ec.Curve != elliptic.P384() {
+		t.Fatalf("new service key is weaker than p-384: %T", k)
+	}
+
+	// An unreadable key keeps failing like before instead of being replaced.
+	if _, err := ServiceRenewalPrivateKeyFunc("host.example.test", "garbage", ecdsaDefault)(); err == nil {
+		t.Fatal("expected an error for an unreadable key")
+	}
+}
