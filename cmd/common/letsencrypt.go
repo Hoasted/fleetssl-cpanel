@@ -57,6 +57,9 @@ type CertificateRequest struct {
 	PKF                  PrivateKeyFunc
 	PreferredIssuer      string
 	DryRun               bool
+	// ReplacesCert is the certificate being renewed (nil for a first issuance).
+	// It is sent as the ARI "replaces" field when the same CA issued it.
+	ReplacesCert *x509.Certificate
 }
 
 func RequestCert(certReq CertificateRequest) (*NVDataDomainCerts, error) {
@@ -107,7 +110,7 @@ func RequestCert(certReq CertificateRequest) (*NVDataDomainCerts, error) {
 	for _, d := range filteredDomains {
 		identifiers = append(identifiers, acme.Identifier{Type: "dns", Value: d})
 	}
-	order, err := cli.NewOrder(account, identifiers)
+	order, err := newOrder(cli, account, identifiers, replacementCandidate(cli, certReq))
 	if err != nil {
 		return nil, fmt.Errorf("Error creating new order: %v", err)
 	}
@@ -413,6 +416,21 @@ func chooseBestChain(preferredIssuerCN string, chains map[string][]*x509.Certifi
 }
 
 func NewAcmeClient(directory string) (acme.Client, error) {
+	initAcmeHTTPClient()
+	return acme.NewClient(directory,
+		acme.WithUserAgentSuffix("fleetssl-cpanel/"+AppVersion),
+		acme.WithHTTPClient(acmeHTTPClient))
+}
+
+// newARIHTTPClient shares the IPv4-only transport of the issuance client but
+// has its own (short) timeout. acme.WithHTTPTimeout would change the shared
+// issuance client in place, so it must not be used here.
+func newARIHTTPClient(timeout time.Duration) *http.Client {
+	initAcmeHTTPClient()
+	return &http.Client{Transport: acmeHTTPClient.Transport, Timeout: timeout}
+}
+
+func initAcmeHTTPClient() {
 	acmeHTTPClientInit.Do(func() {
 		dc := &net.Dialer{
 			DualStack: false,
@@ -427,7 +445,4 @@ func NewAcmeClient(directory string) (acme.Client, error) {
 			Timeout: 60 * time.Second,
 		}
 	})
-	return acme.NewClient(directory,
-		acme.WithUserAgentSuffix("fleetssl-cpanel/"+AppVersion),
-		acme.WithHTTPClient(acmeHTTPClient))
 }

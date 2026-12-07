@@ -347,10 +347,14 @@ func processRenewalsForAccount(whmCl whm.WhmApi, username string, forceRenewals,
 	// Remove any groups from the map that already have certificates
 	// that are not expiring/expired, not self-signed, and contain
 	// all of the currently issued names still belonging to the group
+	// Hosts due for renewal (ARI or fallback rule) are first marked as expired
+	// (kept, so exact-name matching still sees them), so the cutoff here only
+	// has to exclude certificates that have already expired.
 	if !forceRenewals && !dryRun {
-		cutoff := time.Now().Add(time.Duration(config.RenewalCountdownDays) * 24 * time.Hour)
+		hostsMarked := hostsWithDueMarkedExpired(sslHostsUnrevoked)
+		cutoff := time.Now()
 		for rootDomain, group := range groupedDomains {
-			if !renewalRequired(data.Certs[rootDomain], group, sslHostsUnrevoked, cutoff) {
+			if !renewalRequired(data.Certs[rootDomain], group, hostsMarked, cutoff) {
 				delete(groupedDomains, rootDomain)
 			}
 		}
@@ -571,9 +575,8 @@ func processRenewalForAccountDomain(root, username string, group common.DomainLi
 	// If we already have a valid certificate for this domain, and it's being renewed for some reason,
 	// reuse it, instead of issuing a new one. (Unless dry-run or --force).
 	if !dryRun && !forceRenewals {
-		// 1. The expiry must be sufficiently far away
-		cutoff := time.Now().Add(time.Duration(config.RenewalCountdownDays) * 24 * time.Hour)
-		hasEnoughValidity := time.Unix(existingCert.CertExpiry, 0).After(cutoff)
+		// 1. The certificate must not be due for renewal (ARI, or the fallback rule)
+		hasEnoughValidity := !pemRenewalDue(existingCert.DomainCert, time.Unix(existingCert.CertExpiry, 0))
 		// 2. The certificate must not be revoked
 		isRevoked, _ := isCertificateRevokedOCSP(existingCert.DomainCert, existingCert.IssuerCert)
 
@@ -779,6 +782,7 @@ func getRenewedCert(certData *common.NVDataDomainCerts, accountKeyPem, username,
 		PKF:                  common.PrivateKeyFromPem(certData.DomainKey),
 		PreferredIssuer:      preferredIssuer,
 		DryRun:               dryRun,
+		ReplacesCert:         parseLeafOrNil(certData.DomainCert),
 	})
 	if err != nil {
 		return nil, err

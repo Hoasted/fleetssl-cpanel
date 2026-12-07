@@ -5,7 +5,7 @@ go 1.19
 require (
 	github.com/boltdb/bolt v1.3.1
 	github.com/domainr/dnsr v0.0.0-20230201081933-be41f88314d3
-	github.com/eggsampler/acme/v3 v3.3.0
+	github.com/eggsampler/acme/v3 v3.8.2
 	github.com/fatih/color v1.14.1
 	github.com/fsnotify/fsnotify v1.6.0
 	github.com/go-ini/ini v1.67.0
