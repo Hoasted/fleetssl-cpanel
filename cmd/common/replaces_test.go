@@ -81,15 +81,18 @@ func TestReplacementCandidate(t *testing.T) {
 		{"same CA", func(f *fakeACME) { f.setWindow(now.Add(day), now.Add(2*day)) }, CertificateRequest{ReplacesCert: old}, true},
 		{"first issuance", func(f *fakeACME) { f.setWindow(now.Add(day), now.Add(2*day)) }, CertificateRequest{}, false},
 		{"dry-run never replaces", func(f *fakeACME) { f.setWindow(now.Add(day), now.Add(2*day)) }, CertificateRequest{ReplacesCert: old, DryRun: true}, false},
-		{"other CA (404)", func(f *fakeACME) { f.setProblem(404, "malformed") }, CertificateRequest{ReplacesCert: old}, false},
 		{"no renewalInfo", func(f *fakeACME) { f.noRenewalInfo = true }, CertificateRequest{ReplacesCert: old}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeACME(t)
 			tc.setup(f)
 			cli, _ := fakeAccount(t, f)
+			_, risBefore := f.counts()
 			if got := replacementCandidate(cli, tc.req) != nil; got != tc.want {
 				t.Fatalf("replaces=%v want=%v", got, tc.want)
+			}
+			if _, ris := f.counts(); ris != risBefore {
+				t.Fatalf("replacementCandidate made %d renewalInfo requests, want none", ris-risBefore)
 			}
 		})
 	}

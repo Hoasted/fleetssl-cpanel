@@ -10,25 +10,20 @@ import (
 )
 
 // replacementCandidate returns the certificate to name in the order's ARI
-// "replaces" field, or nil. It is only set when:
+// "replaces" field, or nil. It makes no network request. It is only set when:
 //   - this is not a dry-run (staging must never reference a production cert),
-//   - the request names the certificate being renewed, and
-//   - the issuance directory knows that certificate: its renewalInfo answers
-//     for it. A certificate from another CA (or from production while
-//     issuing on staging) gets a 404 there, and a directory without
-//     renewalInfo does not support "replaces" at all.
+//   - the request names the certificate being renewed (callers only set
+//     ReplacesCert for a certificate the issuing CA is known to have issued,
+//     see RenewalChecker.HasRenewalInfo), and
+//   - the issuance directory supports renewalInfo, and with it "replaces".
+//
+// If the CA still rejects the replacement, newOrder retries once without it.
 func replacementCandidate(cli acme.Client, certReq CertificateRequest) *x509.Certificate {
 	old := certReq.ReplacesCert
 	if certReq.DryRun || old == nil || len(old.AuthorityKeyId) == 0 {
 		return nil
 	}
 	if cli.Directory().RenewalInfo == "" {
-		return nil
-	}
-	ri, err := cli.GetRenewalInfo(old)
-	if err != nil && !validRenewalWindow(ri) {
-		log.WithError(err).WithField("serial", old.SerialNumber.String()).
-			Debug("Not marking order as a replacement: the CA has no renewal information for the old certificate")
 		return nil
 	}
 	return old

@@ -210,7 +210,7 @@ func checkHostCert(exitCh chan<- error) {
 					CpanelAPI:       cpanel.CpanelApi{},
 					PKF:             common.PrivateKeyFromPem(confUpdates.HostDomainKey),
 					PreferredIssuer: confUpdates.PreferredIssuerCN,
-					ReplacesCert:    parseLeafOrNil(confUpdates.HostDomainCertPem),
+					ReplacesCert:    replacesCert(confUpdates.HostDomainCertPem),
 				})
 				if err != nil {
 					l.WithError(err).Error("Failed to request service certificate")

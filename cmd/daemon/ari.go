@@ -81,3 +81,14 @@ func parseLeafOrNil(leafPEM string) *x509.Certificate {
 	}
 	return cert
 }
+
+// replacesCert parses a stored leaf PEM for the order's ARI "replaces" field.
+// It returns nil unless the renewal checker already received an ARI window for
+// that certificate (proof the same CA issued it); it never makes a request.
+func replacesCert(leafPEM string) *x509.Certificate {
+	cert := parseLeafOrNil(leafPEM)
+	if cert == nil || !getRenewalChecker().HasRenewalInfo(cert) {
+		return nil
+	}
+	return cert
+}

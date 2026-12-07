@@ -357,3 +357,51 @@ func TestRenewalCheckerDisabled(t *testing.T) {
 		t.Fatalf("nil certificate must be due: %+v", d)
 	}
 }
+
+// An ARI window that has ended (e.g. the CA asking for early renewal before a
+// revocation) must still mean "renew now" when the next ARI request fails.
+func TestRenewalCheckerKeepsEndedWindowOnError(t *testing.T) {
+	now := time.Now()
+	clock := now
+	f := newFakeACME(t)
+	rc := NewRenewalChecker(f.dir())
+	rc.Now = func() time.Time { return clock }
+	cert := testLeaf(t, 90*day, 60*day)
+
+	f.setWindow(now.Add(2*time.Hour), now.Add(3*time.Hour))
+	if d := rc.Decide(cert, 32, 12*time.Hour); d.Source != "ari" {
+		t.Fatalf("first decision=%+v", d)
+	}
+	// The cache has expired and the window has ended; ARI now fails.
+	clock = now.Add(4 * time.Hour)
+	f.setProblem(500, "serverInternal")
+	if d := rc.Decide(cert, 32, 12*time.Hour); !d.Renew || d.Source != "ari-cached" {
+		t.Fatalf("decision with ended window and failing ARI=%+v, want renew from ari-cached", d)
+	}
+}
+
+func TestRenewalCheckerHasRenewalInfo(t *testing.T) {
+	now := time.Now()
+	f := newFakeACME(t)
+	rc := NewRenewalChecker(f.dir())
+	known, other := testLeaf(t, 90*day, 60*day), testLeaf(t, 90*day, 60*day)
+
+	if rc.HasRenewalInfo(known) || rc.HasRenewalInfo(nil) {
+		t.Fatal("HasRenewalInfo before any ARI answer")
+	}
+	f.setWindow(now.Add(10*day), now.Add(12*day))
+	rc.Decide(known, 32, 12*time.Hour)
+	f.setProblem(404, "malformed")
+	rc.Decide(other, 32, 12*time.Hour)
+
+	_, before := f.counts()
+	if !rc.HasRenewalInfo(known) {
+		t.Fatal("HasRenewalInfo=false for a certificate with an ARI window")
+	}
+	if rc.HasRenewalInfo(other) {
+		t.Fatal("HasRenewalInfo=true for a certificate the CA does not know (404)")
+	}
+	if _, after := f.counts(); after != before {
+		t.Fatalf("HasRenewalInfo made %d requests, want none", after-before)
+	}
+}

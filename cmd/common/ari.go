@@ -244,8 +244,11 @@ func (rc *RenewalChecker) renewalInfo(cert *x509.Certificate, now time.Time) (ac
 	breaker := now.Before(rc.breakerUntil)
 	rc.mu.Unlock()
 
+	// The last good window is used even after it has ended: an ended window
+	// (e.g. the CA asking for early renewal before a revocation) must still
+	// mean "renew now" when a later request fails.
 	lastGood := func(err error) (acme.RenewalInfo, string, error) {
-		if entry != nil && entry.hasGood && now.Before(entry.good.SuggestedWindow.End) {
+		if entry != nil && entry.hasGood {
 			return entry.good, "ari-cached", nil
 		}
 		return acme.RenewalInfo{}, "", err
@@ -301,6 +304,23 @@ func (rc *RenewalChecker) renewalInfo(cert *x509.Certificate, now time.Time) (ac
 		return lastGood(err)
 	}
 	return ri, "ari", nil
+}
+
+// HasRenewalInfo reports whether this checker has received a valid ARI window
+// for cert. That proves the checker's CA issued it, so a renewal may name it in
+// the order's "replaces" field. It never makes a network request.
+func (rc *RenewalChecker) HasRenewalInfo(cert *x509.Certificate) bool {
+	if cert == nil || len(cert.AuthorityKeyId) == 0 {
+		return false
+	}
+	id, err := acme.GenerateARICertID(cert)
+	if err != nil {
+		return false
+	}
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	e := rc.cache[id]
+	return e != nil && e.hasGood
 }
 
 // ariErrorTripsBreaker: transport errors, timeouts and server errors pause ARI

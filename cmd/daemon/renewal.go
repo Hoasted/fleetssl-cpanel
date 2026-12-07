@@ -782,7 +782,7 @@ func getRenewedCert(certData *common.NVDataDomainCerts, accountKeyPem, username,
 		PKF:                  common.PrivateKeyFromPem(certData.DomainKey),
 		PreferredIssuer:      preferredIssuer,
 		DryRun:               dryRun,
-		ReplacesCert:         parseLeafOrNil(certData.DomainCert),
+		ReplacesCert:         replacesCert(certData.DomainCert),
 	})
 	if err != nil {
 		return nil, err
