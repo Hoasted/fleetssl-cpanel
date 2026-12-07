@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"bitbucket.org/letsencrypt-cpanel/letsencrypt-cpanel/cmd/common"
+	"bitbucket.org/letsencrypt-cpanel/letsencrypt-cpanel/cmd/daemon/client"
 )
 
 type Config struct {
@@ -127,21 +128,30 @@ func ReadConfig() error {
 		tmpConf.PreferredIssuerCN = common.PreferredChainDST
 	}
 
-	if tmpConf.CryptoKeyType == "" {
-		tmpConf.CryptoKeyType = "rsa"
-	}
-	if tmpConf.CryptoRsaKeySize == 0 {
-		tmpConf.CryptoRsaKeySize = 2048
-	}
-	if tmpConf.CryptoEcdsaCurve == "" {
-		tmpConf.CryptoEcdsaCurve = "p-256"
-	}
+	applyCryptoDefaults(&tmpConf)
 
 	configMu.Lock()
 	config = tmpConf
 	configMu.Unlock()
 
 	return nil
+}
+
+// applyCryptoDefaults fills in empty key settings. This reaches every config without an
+// explicitly stored value: fresh installs, and also existing servers whose config was only
+// ever written by the installer (which stores empty crypto fields). Those servers switch
+// from the old rsa/2048 default to ECDSA P-384 for new keys (AutoSSL, new certs, new ACME
+// account keys, service certs). Servers whose WHM settings were saved keep what is on disk.
+func applyCryptoDefaults(c *Config) {
+	if c.CryptoKeyType == "" {
+		c.CryptoKeyType = client.DefaultKeyType
+	}
+	if c.CryptoRsaKeySize == 0 {
+		c.CryptoRsaKeySize = client.DefaultRsaKeySize
+	}
+	if c.CryptoEcdsaCurve == "" {
+		c.CryptoEcdsaCurve = client.DefaultEcdsaCurve
+	}
 }
 
 func writeConfigFile(v Config, filename string, perm os.FileMode) error {
